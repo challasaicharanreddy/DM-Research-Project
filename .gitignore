@@ -1,0 +1,10 @@
+__pycache__/
+.venv/
+.benchmark-deps/
+benchmark-data/
+
+benchmark-rerun.json
+*-results.json
+!benchmark-results.json
+research-view.html
+simulation-template.html

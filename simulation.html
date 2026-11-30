@@ -1,0 +1,40 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Live classification experiment</title>
+<style>*{box-sizing:border-box}body{max-width:920px;margin:6vh auto;padding:0 22px;background:#f3f5f1;color:#19392f;font:17px/1.5 "Segoe UI",sans-serif}h1{font:clamp(32px,5vw,54px) Georgia}section{background:white;padding:22px;border-radius:12px;margin:16px 0}select,button{padding:8px;font:inherit;margin:6px}button{background:#165c48;color:white;border:0;border-radius:5px}table{border-collapse:collapse}td,th{padding:7px 15px;border-bottom:1px solid #ddd;text-align:left}canvas{max-width:100%}</style>
+<h1>Outlier handling for classification</h1><p>Live reproduction of Dash et al. (2023) · IQR capping, PCA and TLBO-trained radial basis networks</p>
+<section><label>Dataset <select id="dataset"><option value="satellite">Satellite</option><option value="diabetes">Diabetes</option><option value="arrhythmia">Arrhythmia</option><option value="forest">Forest Cover</option></select></label>
+<label>Experiment <select id="mode"><option value="pca">With PCA · Table 4</option><option value="raw">Without PCA · Table 2</option><option id="rocOption" value="roc" disabled>Diabetes ROC · Figures 7–9</option></select></label>
+<button id="run">Run experiment</button><p id="note"></p></section>
+<section><h2>Run log</h2><ol id="log" aria-live="polite"></ol><div id="results"></div></section>
+<details><summary>Reproduction settings</summary><p>Each run fits IQR bounds and PCA on training data. Satellite uses the official split. Other accuracy runs use a stratified 80/20 split with seed 42. The RBF has 12 centers; TLBO uses 10 learners and 20 iterations. These are project choices where the paper gives insufficient detail. Arrhythmia missing values use training medians. Logistic regression scales its inputs. Diabetes ROC uses pooled out-of-fold scores.</p></details>
+<script>
+const el=id=>document.getElementById(id);
+const settings=()=>{el('rocOption').disabled=el('dataset').value!=='diabetes';if(el('rocOption').disabled&&el('mode').value==='roc')el('mode').value='pca';el('note').textContent=el('dataset').value==='forest'?'Full Forest Cover run. All 581,012 rows participate. Wilderness and soil indicators are decoded as two category IDs to obtain 12 inputs. This encoding is a reproduction assumption. Training can take substantially longer.':''};
+el('dataset').onchange=settings;
+function message(s){const item=document.createElement('li');item.textContent=s;el('log').append(item)}
+function eventLine(line){
+ const [kind,v]=JSON.parse(line),out=el('results');
+ if(kind==='status')message(v);
+ if(kind==='score'){
+ if(!out.firstChild)out.innerHTML='<table><thead><tr><th>Classifier</th><th>Correct / tested</th><th>Live accuracy</th></tr></thead><tbody></tbody></table>';
+ const row=out.querySelector('tbody').insertRow();
+ for(const val of [v[0],v[1]+' / '+v[2],(100*v[1]/v[2]).toFixed(2)+'%'])row.insertCell().textContent=val;
+ }
+ if(kind==='roc'){for(const [name,r] of Object.entries(v)){
+ const title=document.createElement('p');title.textContent=name+' · AUC '+r.auc.toFixed(3);out.append(title);
+ const canvas=document.createElement('canvas');canvas.width=300;canvas.height=200;out.append(canvas);
+ const ctx=canvas.getContext('2d');ctx.strokeRect(36,10,245,155);ctx.fillText('False positive rate (0–1)',90,190);
+ ctx.save();ctx.translate(15,145);ctx.rotate(-Math.PI/2);ctx.fillText('True positive rate (0–1)',0,0);ctx.restore();
+ ctx.beginPath();r.false_positive_rate.forEach((x,i)=>{const px=36+245*x,py=165-155*r.true_positive_rate[i];if(i)ctx.lineTo(px,py);else ctx.moveTo(px,py)});ctx.strokeStyle='#197459';ctx.stroke();
+ }}}
+el('run').onclick=async()=>{
+ el('log').replaceChildren();el('results').replaceChildren();
+ for(const id of ['run','dataset','mode'])el(id).disabled=true;
+ try{const response=await fetch('/run?'+new URLSearchParams({dataset:el('dataset').value,mode:el('mode').value}),{method:'POST'});
+ if(!response.ok)throw Error('Server returned '+response.status);
+ const reader=response.body.pipeThrough(new TextDecoderStream()).getReader();let pending='';
+ while(true){const {done,value}=await reader.read();if(done)break;pending+=value;const lines=pending.split('\n');pending=lines.pop();for(const line of lines)eventLine(line)}
+ }catch(error){message('Unable to finish the run: '+error.message)}
+ finally{for(const id of ['run','dataset','mode'])el(id).disabled=false}
+};
+if(location.protocol==='file:'){el('run').disabled=true;el('note').innerHTML='Start the Python server with <code>.&#92;.venv&#92;Scripts&#92;python.exe visual_demo.py</code>, then <a href="http://127.0.0.1:8765/">open the live demonstration</a>.';el('dataset').disabled=el('mode').disabled=true}
+</script></html>

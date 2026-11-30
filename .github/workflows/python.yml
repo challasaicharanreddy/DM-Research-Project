@@ -1,0 +1,16 @@
+name: Python smoke test
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - run: python -c "import visual_demo, benchmark"
+      - run: python prepare_data.py --demo --components 2 --rbf-centers 12 --tlbo-iterations 2
