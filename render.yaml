@@ -1,0 +1,8 @@
+services:
+  - type: web
+    name: dm-research-project
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt && python benchmark_data.py
+    startCommand: python -u visual_demo.py
+    healthCheckPath: /

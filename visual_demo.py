@@ -1,6 +1,8 @@
 """Serve the paper's classification experiments locally and stream freshly fitted results."""
 import json
-from http.server import BaseHTTPRequestHandler, HTTPServer
+import os
+from threading import Lock
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
@@ -12,6 +14,7 @@ from benchmark import diabetes_roc, fit_models, impute
 from benchmark_data import PCA_COMPONENTS, SOURCES, fetch_files, load_dataset
 from prepare_data import Preprocessor, stratified_split
 
+RUN_LOCK = Lock()
 ROOT = Path(__file__).resolve().parent
 SETTINGS = SimpleNamespace(seed=42, centers=12, population=10, iterations=20)
 NAMES = {"rbf": "Plain RBF", "rbf_tlbo": "RBF + TLBO", "logistic": "Logistic regression",
@@ -82,6 +85,15 @@ class Handler(BaseHTTPRequestHandler):
         if request.path != "/run" or dataset not in SOURCES or mode not in ("pca","raw","roc") or (mode == "roc" and dataset != "diabetes"):
             self.send_error(400)
             return
+        if not RUN_LOCK.acquire(blocking=False):
+            self.send_error(409, "Another experiment is running")
+            return
+        try:
+            self.stream_experiment(dataset, mode)
+        finally:
+            RUN_LOCK.release()
+
+    def stream_experiment(self, dataset, mode):
         self.send_response(200)
         self.send_header("Content-Type", "application/x-ndjson")
         self.send_header("Cache-Control", "no-store")
@@ -102,6 +114,8 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    with HTTPServer(("127.0.0.1", 8765), Handler) as server:
-        print("Live research demo: http://127.0.0.1:8765", flush=True)
+    host = "0.0.0.0" if "PORT" in os.environ else "127.0.0.1"
+    port = int(os.environ.get("PORT", 8765))
+    with ThreadingHTTPServer((host, port), Handler) as server:
+        print(f"Live research demo: http://{host}:{port}", flush=True)
         server.serve_forever()
