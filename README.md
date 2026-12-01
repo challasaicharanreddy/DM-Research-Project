@@ -2,7 +2,18 @@
 
 A live Python reproduction of the classification framework proposed by Dash, Behera, Dehuri and Ghosh in *Decision Analytics Journal* (2023). Choose a real dataset and watch Python cap extreme values, fit classifiers, and score their predictions on held-out observations. [Read the research paper](https://doi.org/10.1016/j.dajour.2023.100164).
 
-## Run the live demo
+**[Launch the live demo on Render](https://dm-research-project.onrender.com/)**
+
+For a classroom walkthrough, select **Satellite → With PCA → Run experiment**. Each click starts a fresh Python training job. The browser polls for progress and displays each classifier’s held-out score as it finishes. The Free instance accepts one experiment at a time and may take a moment to wake after inactivity.
+
+### Verified on the public deployment
+
+All nine hosted experiments completed on 1 December 2026. Each of the four datasets returned scores for all four classifiers with PCA enabled and disabled. The ninth experiment produced the ten-fold Diabetes ROC curves.
+
+- **Satellite** scored 1,667 correct predictions out of 2,000 for RBF + TLBO with PCA (83.35%).
+- **Forest Cover** used all 581,012 records in both configurations, with 464,810 training rows and 116,202 held-out rows. RBF + TLBO reached 63.70% with PCA and 66.25% without PCA. The server fits large least-squares problems in blocks to limit memory use.
+
+## Run the demo locally
 
 The project was exercised on Windows with Python 3.14. From PowerShell:
 
@@ -19,7 +30,7 @@ Open [the local demo](http://127.0.0.1:8765/) and leave the terminal running. Th
 
 ## A first experiment
 
-Choose **Satellite → With PCA → Run experiment**. The server reads 6,435 real records, uses the official 4,435/2,000 split, and displays an actual capped value. PCA projects 36 inputs onto 12 components. The page streams classifier results and iteration-level TLBO training loss. Run **Without PCA** on the same split to compare the paper’s Tables 4 and 2. Select **Diabetes ROC** on the Diabetes dataset for the separate ten-fold experiment. Full Forest Cover fits can take several minutes per configuration.
+In the Satellite experiment, the server reads 6,435 records, uses the official train/test split, and displays an actual capped value. PCA projects 36 inputs onto 12 components. Run **Without PCA** on the same split to compare the configurations in the paper’s Tables 4 and 2. Select **Diabetes ROC** on the Diabetes dataset for the separate ten-fold experiment. Full Forest Cover fits can take several minutes per configuration.
 
 ## How the method works
 
@@ -69,7 +80,8 @@ The batch benchmark compares all four combinations of capping and PCA and record
 
 | Files | Purpose |
 | --- | --- |
-| [visual_demo.py](visual_demo.py), [simulation.html](simulation.html) | Local HTTP server, streaming results and interactive demo |
+| [visual_demo.py](visual_demo.py), [simulation.html](simulation.html) | Live experiment server, background training jobs and interactive browser demo |
+| [render.yaml](render.yaml) | Render Free service configuration, dataset preparation and server startup |
 | [benchmark_data.py](benchmark_data.py), [prepare_data.py](prepare_data.py) | Public dataset loading, splitting, IQR handling and PCA |
 | [rbf.py](rbf.py), [tlbo.py](tlbo.py) | Gaussian classifier and optimizer |
 | [benchmark.py](benchmark.py) | Model comparisons and ROC evaluation |
