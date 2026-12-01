@@ -29,10 +29,18 @@ function eventLine(line){
 el('run').onclick=async()=>{
  el('log').replaceChildren();el('results').replaceChildren();
  for(const id of ['run','dataset','mode'])el(id).disabled=true;
- try{const response=await fetch('/run?'+new URLSearchParams({dataset:el('dataset').value,mode:el('mode').value}),{method:'POST'});
+ try{const response=await fetch('/jobs?'+new URLSearchParams({dataset:el('dataset').value,mode:el('mode').value}),{method:'POST'});
  if(!response.ok)throw Error('Server returned '+response.status);
- const reader=response.body.pipeThrough(new TextDecoderStream()).getReader();let pending='';
- while(true){const {done,value}=await reader.read();if(done)break;pending+=value;const lines=pending.split('\n');pending=lines.pop();for(const line of lines)eventLine(line)}
+ const job=await response.json();let seen=0;
+ while(true){
+   const poll=await fetch(job.url,{cache:'no-store'});
+   if(!poll.ok)throw Error('Progress request returned '+poll.status);
+   const state=await poll.json();
+   for(const event of state.events.slice(seen))eventLine(JSON.stringify(event));
+   seen=state.events.length;
+   if(state.done)break;
+   await new Promise(resolve=>setTimeout(resolve,2000));
+ }
  }catch(error){message('Unable to finish the run: '+error.message)}
  finally{for(const id of ['run','dataset','mode'])el(id).disabled=false}
 };

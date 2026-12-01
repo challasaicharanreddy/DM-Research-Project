@@ -1,7 +1,8 @@
 """Serve the paper's classification experiments locally and stream freshly fitted results."""
 import json
 import os
-from threading import Lock
+from threading import Lock, Thread
+from uuid import uuid4
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
@@ -65,8 +66,37 @@ def experiment(dataset, mode, emit):
             emit("status", "Fitting the decision tree.")
 
 
+JOBS = {}
+JOB_LOCK = Lock()
+
+
+def run_job(key, dataset, mode):
+    def emit(kind, value):
+        with JOB_LOCK:
+            JOBS[key]["events"].append([kind, value])
+    try:
+        with threadpool_limits(limits=1):
+            experiment(dataset, mode, emit)
+        emit("status", "Run complete.")
+    except Exception as error:
+        emit("status", f"Run failed: {error}")
+    finally:
+        with JOB_LOCK:
+            JOBS[key]["done"] = True
+        RUN_LOCK.release()
+
+
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.path.startswith("/jobs/"):
+            with JOB_LOCK:
+                job = JOBS.get(self.path[6:])
+                body = json.dumps(job).encode() if job else None
+            if body is None:
+                self.send_error(404)
+            else:
+                self.json_response(body)
+            return
         if self.path != "/":
             self.send_error(404)
             return
@@ -75,16 +105,32 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write((ROOT / "simulation.html").read_bytes())
 
+    def json_response(self, body):
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_POST(self):
         request = urlsplit(self.path)
         query = parse_qs(request.query)
         dataset = query.get("dataset", [""])[0]
         mode = query.get("mode", [""])[0]
-        if request.path != "/run" or dataset not in SOURCES or mode not in ("pca","raw","roc") or (mode == "roc" and dataset != "diabetes"):
+        if request.path not in ("/run", "/jobs") or dataset not in SOURCES or mode not in ("pca","raw","roc") or (mode == "roc" and dataset != "diabetes"):
             self.send_error(400)
             return
         if not RUN_LOCK.acquire(blocking=False):
             self.send_error(409, "Another experiment is running")
+            return
+        if request.path == "/jobs":
+            key = uuid4().hex
+            with JOB_LOCK:
+                if len(JOBS) >= 16:
+                    del JOBS[next(iter(JOBS))]
+                JOBS[key] = {"done": False, "events": []}
+            Thread(target=run_job, args=(key, dataset, mode), daemon=True).start()
+            self.json_response(json.dumps({"url": "/jobs/" + key}).encode())
             return
         try:
             self.stream_experiment(dataset, mode)
