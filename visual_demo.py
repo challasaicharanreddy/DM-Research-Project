@@ -11,7 +11,7 @@ import numpy as np
 from threadpoolctl import threadpool_limits
 
 from benchmark import diabetes_roc, fit_models, impute
-from benchmark_data import PCA_COMPONENTS, SOURCES, fetch_files, load_dataset
+from benchmark_data import PCA_COMPONENTS, SOURCES, fetch_files, load_dataset, live_forest
 from prepare_data import Preprocessor, stratified_split
 
 RUN_LOCK = Lock()
@@ -24,12 +24,10 @@ NAMES = {"rbf": "Plain RBF", "rbf_tlbo": "RBF + TLBO", "logistic": "Logistic reg
 def experiment(dataset, mode, emit):
     emit("status", "Loading " + dataset + " observations")
     files = fetch_files(dataset, ROOT / "benchmark-data", False)
-    x, y, official = load_dataset(dataset, files)
     if dataset == "forest":
-        groups = [x[:, 10:14], x[:, 14:54]]
-        if any(not np.all(group.sum(axis=1) == 1) for group in groups):
-            raise ValueError("Invalid wilderness or soil indicator group.")
-        x = np.column_stack([x[:, :10], *(group.argmax(axis=1) + 1 for group in groups)])
+        x, y, official = live_forest(files[0])
+    else:
+        x, y, official = load_dataset(dataset, files)
     if mode == "roc":
         emit("status", "Fitting three classifiers on each of ten stratified folds (IQR capping, no PCA)")
         emit("roc", diabetes_roc(x, y, SETTINGS))

@@ -62,6 +62,20 @@ def load_dataset(dataset, paths):
     return features, labels, official_train_rows
 
 
+def live_forest(path):
+    """Read compact integer observations and decode the two indicator groups."""
+    data = np.loadtxt(path, delimiter=",", dtype=np.int16)
+    if data.shape != SHAPES["forest"]:
+        raise ValueError("Unexpected Forest Cover shape.")
+    x = np.empty((len(data), 12), dtype=np.int16)
+    x[:, :10] = data[:, :10]
+    for column, group in enumerate((data[:, 10:14], data[:, 14:54]), start=10):
+        if not np.all(group.sum(axis=1) == 1):
+            raise ValueError("Invalid wilderness or soil indicators.")
+        x[:, column] = group.argmax(axis=1) + 1
+    return x, data[:, -1].copy(), None
+
+
 if __name__ == "__main__":
     for name in SOURCES:
         fetch_files(name, Path("benchmark-data"), True)

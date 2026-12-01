@@ -32,14 +32,14 @@ class GaussianRBFClassifier:
         centered = features - features.mean(axis=0)
         spread = np.sqrt(np.mean(np.sum(centered ** 2, axis=1)))
         widths = np.full(self.n_centers, spread if spread > 0 else 1.0)
+        del centered
         targets = np.eye(len(classes))[class_ids]
         history = None
         if tlbo_iterations is not None:
             centers, widths, history = self._optimize_kernels(
                 features, targets, centers, widths, tlbo_population, tlbo_iterations, rng, progress
             )
-        design = self._design_matrix(features, centers, widths)
-        weights, _, _, _ = np.linalg.lstsq(design, targets, rcond=None)
+        weights, _ = self._least_squares(features, targets, centers, widths)
 
         self.classes_ = classes
         self.centers_ = centers
@@ -57,9 +57,8 @@ class GaussianRBFClassifier:
 
         def training_loss(candidate):
             candidate_centers, candidate_widths = unpack(candidate)
-            design = self._design_matrix(features, candidate_centers, candidate_widths)
-            weights, _, _, _ = np.linalg.lstsq(design, targets, rcond=None)
-            return np.mean((design @ weights - targets) ** 2)
+            _, loss = self._least_squares(features, targets, candidate_centers, candidate_widths)
+            return loss
 
         log_widths = np.log(widths)
         initial = np.concatenate((centers.ravel(), log_widths))
@@ -69,9 +68,35 @@ class GaussianRBFClassifier:
         best_centers, best_widths = unpack(best)
         return best_centers, best_widths, history
 
+    def _least_squares(self, features, targets, centers, widths):
+        if len(features) <= 50000:
+            design = self._design_matrix(features, centers, widths)
+            weights = np.linalg.lstsq(design, targets, rcond=None)[0]
+            return weights, np.mean((design @ weights - targets) ** 2)
+
+        # Orthogonal reduction preserves the joint least-squares residual norm.
+        # Keep only a small triangular factor between blocks of observations.
+        factors = []
+        for start in range(0, len(features), 8192):
+            block = features[start:start + 8192]
+            design = self._design_matrix(block, centers, widths)
+            joint = np.column_stack((design, targets[start:start + len(block)]))
+            factors.append(np.linalg.qr(joint, mode="r"))
+        reduced = np.linalg.qr(np.vstack(factors), mode="r")
+        split = len(centers) + 1
+        design, responses = reduced[:, :split], reduced[:, split:]
+        weights = np.linalg.lstsq(design, responses, rcond=None)[0]
+        return weights, np.sum((design @ weights - responses) ** 2) / targets.size
+
     @staticmethod
     def _design_matrix(features, centers, widths):
         design = np.ones((len(features), len(centers) + 1))
+        if len(features) >= 8192:
+            from scipy.spatial.distance import cdist
+            distances = cdist(features, centers, metric="sqeuclidean")
+            distances *= -0.5 / widths ** 2
+            np.exp(distances, out=design[:, :-1])
+            return design
         for index, (center, width) in enumerate(zip(centers, widths)):
             offsets = (features - center) / width
             design[:, index] = np.exp(-0.5 * np.sum(offsets ** 2, axis=1))
